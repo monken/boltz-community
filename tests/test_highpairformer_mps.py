@@ -76,7 +76,8 @@ def test_token_stack_matches_boltz(metal, monkeypatch, batch, copies):
                 torch.testing.assert_close(actual, expected, rtol=2e-4, atol=4e-5)
 
 
-def test_triangle_layers_match_boltz(metal, monkeypatch):
+@pytest.mark.parametrize("fp16", [False, True])
+def test_triangle_layers_match_boltz(metal, monkeypatch, fp16):
     from boltz.model.layers import highpairformer_mlx
     from boltz.model.layers.triangular_attention.attention import (
         TriangleAttentionEndingNode,
@@ -90,7 +91,11 @@ def test_triangle_layers_match_boltz(metal, monkeypatch):
     torch.manual_seed(42)
     device = torch.device("mps")
     monkeypatch.setenv("BOLTZ_HIGHPAIRFORMER_MLX", "1")
-    with torch.inference_mode(), metal.stream(metal.cpu):
+    with (
+        torch.inference_mode(),
+        metal.stream(metal.cpu),
+        torch.autocast("mps", dtype=torch.float16, enabled=fp16),
+    ):
         assert highpairformer_mlx.enable_for_prediction(device)
         x = torch.randn(1, 33, 33, 64, device=device)
         mask = (torch.rand(1, 33, 33, device=device) > 0.2).float()
@@ -106,9 +111,46 @@ def test_triangle_layers_match_boltz(metal, monkeypatch):
             projection.weight.normal_(std=0.05)
             expected = layer(x, mask, use_kernels=False)
             actual = layer(x, mask, use_kernels=True)
-            torch.testing.assert_close(actual, expected, atol=2e-4, rtol=2e-4)
+            tol = 2e-2 if fp16 else 2e-4
+            torch.testing.assert_close(actual, expected, atol=tol, rtol=tol)
     with torch.enable_grad():
         assert not highpairformer_mlx.is_enabled(device)
     monkeypatch.delenv("BOLTZ_HIGHPAIRFORMER_MLX")
     with torch.no_grad():
         assert not highpairformer_mlx.is_enabled(device)
+
+
+@pytest.mark.parametrize("direction", ["incoming", "outgoing"])
+def test_fp16_contraction_reaches_normalization_in_fp32(direction):
+    from boltz.model.layers.triangular_mult import (
+        TriangleMultiplicationIncoming,
+        TriangleMultiplicationOutgoing,
+    )
+
+    if not torch.backends.mps.is_available():
+        pytest.skip("requires PyTorch MPS")
+    layer_type = (
+        TriangleMultiplicationOutgoing
+        if direction == "outgoing"
+        else TriangleMultiplicationIncoming
+    )
+    layer = layer_type(64).eval().to("mps")
+    contraction = []
+
+    def record(module, args):
+        contraction.append(args[0])
+
+    with torch.inference_mode(), layer.norm_out.register_forward_pre_hook(record):
+        layer.norm_in.weight.zero_()
+        layer.norm_in.bias.fill_(256)
+        layer.p_in.weight.fill_(1 / 64)
+        layer.g_in.weight.zero_()
+        x = torch.ones(1, 5, 5, 64, device="mps")
+        mask = torch.ones_like(x[..., 0])
+        with torch.autocast("mps", dtype=torch.float16):
+            result = layer(x, mask)
+        assert torch.isfinite(result).all()
+        assert contraction[0].dtype == torch.float32
+        torch.testing.assert_close(
+            contraction[0], torch.full_like(contraction[0], 5 * 128**2)
+        )

@@ -1728,8 +1728,13 @@ def predict(  # noqa: C901, PLR0915, PLR0912
         write_embeddings=write_embeddings,
     )
 
-    # MPS and CPU do not support bf16-mixed
-    if accelerator in ("mps", "cpu"):
+    if (
+        accelerator == "mps"
+        and model == "boltz2"
+        and os.getenv("BOLTZ_MPS_FP16") == "1"
+    ):
+        precision = "16-mixed"
+    elif accelerator in ("mps", "cpu"):
         precision = 32
     elif model == "boltz1":
         precision = 32

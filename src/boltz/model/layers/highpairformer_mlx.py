@@ -79,8 +79,14 @@ def triangle_multiplication(x, direction, eps, **tensors):
             name: mx.from_dlpack(tensor.detach(), copy=False)
             for name, tensor in tensors.items()
         }
+        pair = mx.from_dlpack(x.detach(), copy=False)
+        if (
+            torch.is_autocast_enabled("mps")
+            and torch.get_autocast_dtype("mps") == torch.float16
+        ):
+            pair = pair.astype(mx.float16)
         out = triangle_multiplicative_update(
-            mx.from_dlpack(x.detach(), copy=False),
+            pair,
             direction=direction,
             eps=eps,
             fallback=False,

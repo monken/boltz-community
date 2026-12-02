@@ -82,6 +82,20 @@ def _kernel_or_none(**kwargs: object) -> Optional[Tensor]:
         return None
 
 
+def _contract(equation: str, a: Tensor, b: Tensor) -> Tensor:
+    # Both operands were explicitly promoted to FP32 by the triangle layer.
+    # FP16 MPS autocast otherwise downcasts this einsum and can overflow its
+    # result before the output LayerNorm.
+    if (
+        a.device.type == "mps"
+        and torch.is_autocast_enabled("mps")
+        and torch.get_autocast_dtype("mps") == torch.float16
+    ):
+        with torch.autocast("mps", enabled=False):
+            return torch.einsum(equation, a, b)
+    return torch.einsum(equation, a, b)
+
+
 class TriangleMultiplicationOutgoing(nn.Module):
     """TriangleMultiplicationOutgoing."""
 
@@ -164,7 +178,7 @@ class TriangleMultiplicationOutgoing(nn.Module):
         a, b = torch.chunk(x.float(), 2, dim=-1)
 
         # Triangular projection
-        x = torch.einsum("bikd,bjkd->bijd", a, b)
+        x = _contract("bikd,bjkd->bijd", a, b)
 
         # Output gating
         x = self.p_out(self.norm_out(x)) * self.g_out(x_in).sigmoid()
@@ -254,7 +268,7 @@ class TriangleMultiplicationIncoming(nn.Module):
         a, b = torch.chunk(x.float(), 2, dim=-1)
 
         # Triangular projection
-        x = torch.einsum("bkid,bkjd->bijd", a, b)
+        x = _contract("bkid,bkjd->bijd", a, b)
 
         # Output gating
         x = self.p_out(self.norm_out(x)) * self.g_out(x_in).sigmoid()

@@ -236,7 +236,10 @@ On Macs with Apple Silicon, you can run inference on the GPU via MPS:
 boltz predict input.yaml --accelerator mps --use_msa_server
 ```
 
-MPS mode automatically uses float32 precision and single-device execution. Performance is slower than CUDA but significantly faster than CPU.
+MPS mode defaults to float32 precision and single-device execution. For an
+FP16 mixed-precision Boltz-2 trunk, set `BOLTZ_MPS_FP16=1`. Triangle
+contractions retain FP32 results for normalization, and the diffusion sampler
+runs in FP32.
 
 Several wheels (torch, scikit-learn) bundle their own copy of `libomp.dylib`, and
 loading more than one OpenMP runtime into the same process crashes with an `OMP:
@@ -265,9 +268,10 @@ BOLTZ_HIGHPAIRFORMER_MLX=1 BOLTZ_HIGHPAIRFORMER_DIFFUSION=1 \
 ```
 
 The switches can be enabled independently. `BOLTZ_HIGHPAIRFORMER_MLX` selects
-the triangle kernels. `BOLTZ_HIGHPAIRFORMER_DIFFUSION` selects the FP32 token
-transformer, which packs the checkpoint projections and target's pair biases
-once per sampling invocation. PyTorch and MLX exchange Metal tensors via DLPack.
+the triangle kernels. `BOLTZ_HIGHPAIRFORMER_DIFFUSION` selects the packed
+MLX token transformer. It combines grouped MLX projections with highpairformer
+pair-biased attention and prepares the target's pair biases once per sampling
+invocation. PyTorch and MLX exchange Metal tensors via DLPack.
 
 ### Intel GPUs (XPU)
 
