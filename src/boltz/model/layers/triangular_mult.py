@@ -4,7 +4,7 @@ from typing import Optional
 import torch
 from torch import Tensor, nn
 
-from boltz.model.layers import flashpairformer
+from boltz.model.layers import flashpairformer, highpairformer_mlx
 from boltz.model.layers import initialize as init
 
 
@@ -60,6 +60,8 @@ def _is_recoverable_kernel_error(error: Exception) -> bool:
 
 
 def _kernel_or_none(**kwargs: object) -> Optional[Tensor]:
+    if highpairformer_mlx.is_enabled(kwargs["x"].device):
+        return highpairformer_mlx.triangle_multiplication(**kwargs)
     out = flashpairformer.triangle_multiplication(**kwargs)
     if out is not None:
         return out

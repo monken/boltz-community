@@ -22,7 +22,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import nn
 
-from boltz.model.layers import flashpairformer, initialize
+from boltz.model.layers import flashpairformer, highpairformer_mlx, initialize
 from boltz.model.layers.triangular_attention.utils import (
     flatten_final_dims,
     permute_final_dims,
@@ -263,6 +263,8 @@ def _is_recoverable_kernel_error(error: Exception) -> bool:
 
 
 def _kernel_or_none(**kwargs: object) -> Optional[torch.Tensor]:
+    if highpairformer_mlx.is_enabled(kwargs["q"].device):
+        return highpairformer_mlx.triangle_attention(**kwargs)
     out = flashpairformer.triangle_attention(**kwargs, stock=kernel_triangular_attn)
     if out is not None:
         return out

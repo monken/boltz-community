@@ -9,7 +9,7 @@ from torch import Tensor, nn
 from torchmetrics import MeanMetric
 
 import boltz.model.layers.initialize as init
-from boltz.model.layers import flashpairformer
+from boltz.model.layers import flashpairformer, highpairformer_mlx
 from boltz.data import const
 from boltz.data.mol import (
     minimum_lddt_symmetry_coords,
@@ -372,7 +372,11 @@ class Boltz2(LightningModule):
             torch.cuda.is_available()
             and torch.cuda.get_device_properties(torch.device("cuda")).major >= 8.0  # noqa: PLR2004
         ):
-            self.use_kernels = False
+            self.use_kernels = (
+                self.use_kernels
+                and highpairformer_mlx.requested()
+                and highpairformer_mlx.enable_for_prediction(self.trainer.strategy.root_device)
+            )
             # FlashAttention-2 requires Ampere (sm_80) or newer GPUs.
             # For older hardware PyTorch SDPA falls back to the math backend,
             # which is slower than our existing float32 path, so disable it.

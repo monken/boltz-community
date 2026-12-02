@@ -12,7 +12,7 @@ from torch import nn
 from torch.nn import Module
 
 import boltz.model.layers.initialize as init
-from boltz.model.layers import denoiser_inference
+from boltz.model.layers import denoiser_inference, mlx_diffusion
 from boltz.data import const
 from boltz.model.loss.diffusionv2 import (
     smooth_lddt_loss,
@@ -144,6 +144,7 @@ class DiffusionModule(Module):
         diffusion_conditioning,
         multiplicity=1,
         _inference_cache=None,
+        _mlx_token_transformer=None,
     ):
         cache = denoiser_inference.active(_inference_cache, self)
         if self.activation_checkpointing and self.training:
@@ -185,16 +186,17 @@ class DiffusionModule(Module):
         # Full self-attention on token level
         a = a + self.s_to_a_linear(s)
 
-        mask = feats["token_pad_mask"].repeat_interleave(multiplicity, 0)
-        a = self.token_transformer(
-            a,
-            mask=mask.float(),
-            s=s,
-            bias=diffusion_conditioning[
-                "token_trans_bias"
-            ].float(),  # note z is not expanded with multiplicity until after bias is computed
-            multiplicity=multiplicity,
-        )
+        if _mlx_token_transformer is None:
+            mask = feats["token_pad_mask"].repeat_interleave(multiplicity, 0)
+            a = self.token_transformer(
+                a,
+                mask=mask.float(),
+                s=s,
+                bias=diffusion_conditioning["token_trans_bias"].float(),
+                multiplicity=multiplicity,
+            )
+        else:
+            a = _mlx_token_transformer(a, s)
         a = self.a_norm(a)
 
         # Broadcast token activations to atoms and run Sequence-local Atom Attention
@@ -399,6 +401,10 @@ class AtomDiffusion(Module):
             )
 
         shape = (*atom_mask.shape, 3)
+
+        token_denoiser = mlx_diffusion.prepare(self, atom_mask, network_condition_kwargs)
+        if token_denoiser is not None:
+            network_condition_kwargs["_mlx_token_transformer"] = token_denoiser
 
         # get the schedule, which is returned as (sigma, gamma) tuple, and pair up with the next sigma and gamma
         sigmas = self.sample_schedule(num_sampling_steps)

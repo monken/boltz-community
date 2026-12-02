@@ -251,6 +251,24 @@ boltz-fix-macos-libomp
 
 Safe to re-run and to run again after upgrading torch or scikit-learn.
 
+#### Optional highpairformer acceleration
+
+On Apple Silicon, Boltz-2 can use highpairformer's MLX kernels for triangle
+attention and multiplication, and run the diffusion token transformer in MLX.
+From this checkout, install both packages in a native Python 3.12+ environment
+with PyTorch MPS support. The integration was tested with PyTorch 2.15 and MLX 0.32.5.
+
+```sh
+python -m pip install -e . "highpairformer[mlx] @ git+https://github.com/Revanta-Inc/highpairformer.git"
+BOLTZ_HIGHPAIRFORMER_MLX=1 BOLTZ_HIGHPAIRFORMER_DIFFUSION=1 \
+    boltz predict input.yaml --accelerator mps --use_msa_server
+```
+
+The switches can be enabled independently. `BOLTZ_HIGHPAIRFORMER_MLX` selects
+the triangle kernels. `BOLTZ_HIGHPAIRFORMER_DIFFUSION` selects the FP32 token
+transformer, which packs the checkpoint projections and target's pair biases
+once per sampling invocation. PyTorch and MLX exchange Metal tensors via DLPack.
+
 ### Intel GPUs (XPU)
 
 On Intel GPUs, install PyTorch's XPU build first, then Boltz, and run with `--accelerator xpu`:
